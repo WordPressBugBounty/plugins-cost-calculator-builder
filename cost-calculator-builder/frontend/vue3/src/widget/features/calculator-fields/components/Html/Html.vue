@@ -2,12 +2,13 @@
   <div
     class="ccb-field"
     ref="rootEl"
-    v-html="field.htmlContent"
+    v-html="DOMPurify.sanitize(field.htmlContent || '')"
     :class="{ [additionalClasses]: true }"
   ></div>
 </template>
 
 <script setup lang="ts">
+import DOMPurify from "dompurify";
 import { toRefs, computed, ref, onMounted, watch, nextTick } from "vue";
 import { IHtmlField } from "@/widget/shared/types/fields";
 

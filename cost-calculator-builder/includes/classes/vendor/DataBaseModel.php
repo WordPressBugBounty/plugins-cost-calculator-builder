@@ -35,8 +35,6 @@ class DataBaseModel {
 	public static function insert( $data ) {
 		global $wpdb;
 
-		add_filter( 'query', array( self::class, 'wp_db_null_value' ) );
-
 		if ( isset( $data['nonce'] ) ) {
 			unset( $data['nonce'] );
 		}
@@ -47,7 +45,7 @@ class DataBaseModel {
 					return $item;
 				}
 
-				if ( 0 === $item || ( ! is_null( $item ) && trim( $item, ' \'"' ) ) ) {
+				if ( ! is_null( $item ) && '' !== trim( $item, ' \'"' ) ) {
 					return trim( $item );
 				}
 
@@ -57,8 +55,6 @@ class DataBaseModel {
 		);
 
 		$wpdb->insert( self::_table(), $data );
-
-		remove_filter( 'query', array( self::class, 'wp_db_null_value' ) );
 
 		return self::insert_id();
 	}
@@ -72,15 +68,13 @@ class DataBaseModel {
 	public static function update( $data, $where ) {
 		global $wpdb;
 
-		add_filter( 'query', array( self::class, 'wp_db_null_value' ) );
-
 		if ( isset( $data['nonce'] ) ) {
 			unset( $data['nonce'] );
 		}
 
 		$data = array_map(
 			function ( $item ) {
-				if ( ! is_null( $item ) && trim( $item, ' \'"' ) ) {
+				if ( ! is_null( $item ) && '' !== trim( $item, ' \'"' ) ) {
 					return trim( $item );
 				}
 				return null;
@@ -89,7 +83,6 @@ class DataBaseModel {
 		);
 
 		$wpdb->update( self::_table(), $data, $where );
-		remove_filter( 'query', array( self::class, 'wp_db_null_value' ) );
 	}
 
 	/**
@@ -113,16 +106,6 @@ class DataBaseModel {
 	public static function insert_id() {
 		global $wpdb;
 		return $wpdb->insert_id;
-	}
-
-	/**
-	 * Replace the 'NULL' string with NULL
-	 *
-	 * @param string $query
-	 * @return string $query
-	 */
-	public static function wp_db_null_value( $query ) {
-		return str_ireplace( "'NULL'", "NULL", $query ); //phpcs:ignore
 	}
 
 	/**

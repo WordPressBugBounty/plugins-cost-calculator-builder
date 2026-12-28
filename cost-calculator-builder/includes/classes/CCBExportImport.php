@@ -353,6 +353,15 @@ class CCBExportImport {
 		die();
 	}
 
+	private static function export_array( $raw ) {
+		if ( ! is_serialized( $raw ) ) {
+			return array();
+		}
+
+		$value = unserialize( $raw, array( 'allowed_classes' => false ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
+		return is_array( $value ) ? $value : array();
+	}
+
 	public static function parse_export_data( $calculators, $categories ) {
 		$result = array(
 			'calculators' => array(),
@@ -374,15 +383,15 @@ class CCBExportImport {
 
 				$calculator                      = array();
 				$calculator['ccb_name']          = $post_store['stm-name'][0];
-				$calculator['ccb_fields']        = unserialize( $post_store['stm-fields'][0] ); //phpcs:ignore
-				$calculator['ccb_formula']       = unserialize( $post_store['stm-formula'][0] ); //phpcs:ignore
+				$calculator['ccb_fields']        = self::export_array( $post_store['stm-fields'][0] ?? '' );
+				$calculator['ccb_formula']       = self::export_array( $post_store['stm-formula'][0] ?? '' );
 				$calculator['ccb_category']      = get_post_meta( $post->ID, 'category', true ); //phpcs:ignore
 				$calculator['ccb_icon']          = get_post_meta( $post->ID, 'icon', true ); //phpcs:ignore
 				$calculator['ccb_type']          = get_post_meta( $post->ID, 'plugin_type', true ); //phpcs:ignore
 				$calculator['ccb_link']          = get_post_meta( $post->ID, 'calc_link', true ); //phpcs:ignore
 				$calculator['ccb_info']          = get_post_meta( $post->ID, 'info', true ); //phpcs:ignore
 				$calculator['ccb_description']   = get_post_meta( $post->ID, 'description', true ); //phpcs:ignore
-				$calculator['ccb_conditions']    = unserialize( $post_store['stm-conditions'][0] ); //phpcs:ignore
+				$calculator['ccb_conditions']    = self::export_array( $post_store['stm-conditions'][0] ?? '' );
 				$calculator['ccb_form_settings'] = isset( get_option( 'stm_ccb_form_settings_' . $post->ID )[0] ) ? get_option( 'stm_ccb_form_settings_' . $post->ID )[0] : get_option( 'stm_ccb_form_settings_' . $post->ID );
 				$calculator['ccb_discounts']     = Discounts::get_all_calc_discounts( $post->ID );
 				$calculator['ccb_form_fields']   = Forms::get_export_data( $post->ID );

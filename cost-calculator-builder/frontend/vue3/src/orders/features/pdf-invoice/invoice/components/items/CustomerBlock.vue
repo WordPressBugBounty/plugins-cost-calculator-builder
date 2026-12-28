@@ -27,13 +27,6 @@
           <span
             class="ccb-pdf-item-info--item-value"
             :style="getTextStyles"
-            v-if="detail.type === 'formatted-text'"
-            v-html="detail.value"
-          ></span>
-          <span
-            class="ccb-pdf-item-info--item-value"
-            :style="getTextStyles"
-            v-if="detail.type !== 'formatted-text'"
             >{{ detail.value }}</span
           >
         </span>

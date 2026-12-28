@@ -99,6 +99,14 @@ add_action(
 	}
 );
 
+add_filter(
+	'auth_post_meta_stm-fields_for_cost-calc',
+	static function () {
+		return current_user_can( 'manage_options' );
+	}
+);
+add_filter( 'sanitize_post_meta_stm-fields_for_cost-calc', array( \cBuilder\Helpers\CCBCleanHelper::class, 'calculator_fields' ) );
+
 // Register cost-calc types
 function ccb_calculator_type_init() {
 	$post_types = stm_calc_post_types();
@@ -121,6 +129,13 @@ function ccb_calculator_type_init() {
 function stm_calc_post_types() {
 	return array(
 		'cost-calc'           => array(
+			'args'   => array(
+				'map_meta_cap' => false,
+				'capabilities' => array_fill_keys(
+					array( 'edit_post', 'read_post', 'delete_post', 'edit_posts', 'edit_others_posts', 'publish_posts', 'read_private_posts', 'delete_posts', 'create_posts' ),
+					'manage_options'
+				),
+			),
 			'single' => 'Cost Calculator',
 			'plural' => 'Cost Calculator',
 		),

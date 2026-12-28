@@ -89,6 +89,88 @@ class CCBOrderController {
 	}
 
 
+	private static function grant_order_access( $id ) {
+		$key  = wp_generate_password( 48, false );
+		$name = 'ccb_order_' . (int) $id;
+		set_transient( $name, hash( 'sha256', $key ), DAY_IN_SECONDS );
+		setcookie(
+			$name,
+			$key,
+			array(
+				'expires'  => time() + DAY_IN_SECONDS,
+				'path'     => COOKIEPATH ? COOKIEPATH : '/',
+				'secure'   => is_ssl(),
+				'httponly' => true,
+				'samesite' => 'Lax',
+			)
+		);
+	}
+
+	public static function can_view_order( $id ) {
+		if ( ! is_scalar( $id ) || ! ctype_digit( (string) $id ) || ! $id ) {
+			return false;
+		}
+		$name = 'ccb_order_' . (int) $id;
+		$key  = $_COOKIE[ $name ] ?? null;
+		if ( ! is_string( $key ) || 48 !== strlen( $key ) ) {
+			return false;
+		}
+		$expected = get_transient( $name );
+		return is_string( $expected ) && hash_equals( $expected, hash( 'sha256', $key ) );
+	}
+
+	private static function form_details( $calc_id, $submitted, $settings ) {
+		$fields = array();
+		$cf7_id = $settings['formFields']['contactFormId'] ?? '';
+		if ( $cf7_id && class_exists( 'WPCF7_ContactForm' ) ) {
+			$form = \WPCF7_ContactForm::get_instance( $cf7_id );
+			if ( $form ) {
+				foreach ( $form->scan_form_tags() as $tag ) {
+					foreach ( $submitted as $input ) {
+						if ( $tag->name && ( $input['label'] ?? '' ) === $tag->name && is_string( $input['value'] ?? null ) ) {
+							$fields[] = array(
+								'type'  => $tag->basetype,
+								'label' => $tag->name,
+								'value' => sanitize_text_field( $input['value'] ),
+							);
+						}
+					}
+				}
+				return $fields;
+			}
+		}
+
+		$values = array();
+		foreach ( $submitted as $input ) {
+			if ( isset( $input['id'], $input['value'] ) && is_numeric( $input['id'] ) ) {
+				$values[ (int) $input['id'] ] = $input['value'];
+			}
+		}
+		$form_id = get_post_meta( $calc_id, 'form_id', true );
+		foreach ( (array) \cBuilder\Classes\Database\FormFields::get_active_fields( $form_id ) as $field ) {
+			if ( ! isset( $values[ $field['id'] ] ) ) {
+				continue;
+			}
+			$value = $values[ $field['id'] ];
+			if ( is_string( $value ) ) {
+				$decoded = json_decode( $value, true );
+				if ( is_string( $decoded ) || is_array( $decoded ) ) {
+					$value = $decoded;
+				}
+			}
+			$clean    = 'formatted-text' === $field['type'] ? 'wp_kses_post' : 'sanitize_text_field';
+			$fields[] = array(
+				'id'         => $field['id'],
+				'sortId'     => $field['sort_id'],
+				'type'       => $field['type'],
+				'label'      => sanitize_text_field( $field['attributes']['label'] ?? '' ),
+				'attributes' => $field['attributes'],
+				'value'      => is_array( $value ) ? array_map( $clean, array_filter( $value, 'is_scalar' ) ) : $clean( $value ),
+			);
+		}
+		return $fields;
+	}
+
 	public static function create() {
 		check_ajax_referer( 'ccb_add_order', 'nonce' );
 
@@ -108,7 +190,8 @@ class CCBOrderController {
 		}
 
 		/**  sanitize POST data  */
-		$data = CCBCleanHelper::cleanData( (array) json_decode( $data ) );
+		$input = json_decode( $data, true );
+		$data  = CCBCleanHelper::cleanData( (array) $input );
 
 		self::validate( $data );
 
@@ -137,16 +220,19 @@ class CCBOrderController {
 		 *  Used just for stripe if card error was found
 		 */
 		if ( ! empty( $data['orderId'] ) ) {
-			$order = CalcOrders::get_order_full_data_by_id( $data['orderId'] );
-			if ( ! empty( $order ) ) {
-				wp_send_json_success(
-					array(
-						'status'   => 'success',
-						'order_id' => $data['orderId'],
-					)
-				);
-				die();
+			if ( ! self::can_view_order( $data['orderId'] ) ) {
+				wp_send_json( $result, 403 );
 			}
+			$order = CalcOrders::get_order_full_data_by_id( $data['orderId'] );
+			if ( empty( $order ) || (int) $order['calc_id'] !== (int) $data['id'] ) {
+				wp_send_json( $result, 403 );
+			}
+			wp_send_json_success(
+				array(
+					'status'   => 'success',
+					'order_id' => $data['orderId'],
+				)
+			);
 		}
 
 		if ( ! empty( $data['promocodes'] ) ) {
@@ -173,7 +259,11 @@ class CCBOrderController {
 
 		$uploaded_files = array();
 		if ( empty( self::$errors ) && 'POST' === $_SERVER['REQUEST_METHOD'] ) {
-			$settings = CCBSettingsData::get_calc_single_settings( $data['id'] );
+			$settings  = CCBSettingsData::get_calc_single_settings( $data['id'] );
+			$submitted = $input['formDetails']['fields'] ?? array();
+			$data['formDetails'] = array(
+				'fields' => self::form_details( $data['id'], is_array( $submitted ) ? $submitted : array(), $settings ),
+			);
 			if ( array_key_exists( 'num_after_integer', $settings['currency'] ) ) {
 				self::$numAfterInteger = (int) $settings['currency']['num_after_integer'];
 			}
@@ -227,7 +317,9 @@ class CCBOrderController {
 					}
 
 					if ( ! empty( $file['name'] ) ) {
-						$upload_dir   = wp_upload_dir();
+						if ( ! CCBCleanHelper::prepare_upload( $file ) ) {
+							wp_send_json( $result );
+						}
 						$image_info   = getimagesize( $file['tmp_name'] );
 						$file['name'] = sanitize_file_name( $file['name'] );
 
@@ -242,29 +334,8 @@ class CCBOrderController {
 						}
 
 						$file_name = $file_basename . '_' . $short_hash . '.' . $file_extension;
-						$file_path = $upload_dir['path'] . '/' . $file_name;
-
-						if ( file_exists( $file_path ) ) {
-							$file_info = array(
-								'url'      => trailingslashit( $upload_dir['url'] ) . $file_name,
-								'file'     => $file_path,
-								'size'     => filesize( $file_path ),
-								'type'     => mime_content_type( $file_path ),
-								'filename' => $file_name,
-							);
-						} else {
-							$original_name = $file['name'];
-							$file['name']  = $file_name;
-							$file_info     = wp_handle_upload( $file, array( 'test_form' => false ) );
-							$file['name']  = $original_name;
-						}
-
-						if ( ! empty( $file_info['file'] ) && str_contains( $file['type'], 'svg' ) ) {
-							$svg_sanitizer = new \enshrined\svgSanitize\Sanitizer();
-							$dirty_svg     = file_get_contents( $file_info['file'] ); //phpcs:ignore
-							$clean_svg     = $svg_sanitizer->sanitize( $dirty_svg );
-							file_put_contents( $file_info['file'], $clean_svg ); //phpcs:ignore
-						}
+						$file['name'] = $file_name;
+						$file_info    = wp_handle_upload( $file, array( 'test_form' => false ) );
 
 						if ( $file_info && empty( $file_info['error'] ) ) {
 							array_push( $file_url[ $field_id ], $file_info );
@@ -385,6 +456,10 @@ class CCBOrderController {
 			if ( ! empty( $data['paymentMethod'] ) ) {
 				apply_filters( 'ccb_orders_before_create', $order_create_data );
 				$id = CalcOrders::create_order( $order_create_data );
+				if ( ! $id || is_wp_error( $id ) ) {
+					wp_send_json( $result );
+				}
+				self::grant_order_access( $id );
 				$order_create_data['payment_details']['order_id'] = $id;
 				do_action( 'ccb_after_create_order', $order_create_data );
 				do_action( 'ccb_order_created', $order_create_data, $payment_primary_data );

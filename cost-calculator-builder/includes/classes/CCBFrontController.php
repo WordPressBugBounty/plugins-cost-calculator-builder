@@ -268,6 +268,12 @@ class CCBFrontController {
 	 * todo all template params must be here in controller
 	 */
 	public static function render_calculator_handler( $calc_id, $sticky = null, $custom = null, $custom_action = null, $hidden = null ) {
+		$calculator = is_numeric( $calc_id ) && $calc_id > 0 ? get_post( $calc_id ) : null;
+		if ( ! $calculator || 'cost-calc' !== $calculator->post_type || 'publish' !== $calculator->post_status
+			|| ! user_can( $calculator->post_author, 'manage_options' ) ) {
+			return '';
+		}
+
 		wp_enqueue_script( 'cbb-phone-js', CALC_URL . '/frontend/dist/libs/vue/phone/vue-phone-number-input.umd.js', array(), CALC_VERSION, true );
 		wp_enqueue_script( 'cbb-resize-sensor-js', CALC_URL . '/frontend/dist/sticky/ResizeSensor.js', array(), CALC_VERSION, true );
 		wp_enqueue_script( 'cbb-sticky-sidebar-js', CALC_URL . '/frontend/dist/sticky/sticky-sidebar.js', array( 'cbb-resize-sensor-js' ), CALC_VERSION, true );
@@ -377,7 +383,7 @@ class CCBFrontController {
 	}
 
 	private static function getCalculatorFields( $calc_id, $calc_settings ) {
-		$fields = get_post_meta( $calc_id, 'stm-fields', true ) ?? array();
+		$fields = \cBuilder\Helpers\CCBCleanHelper::calculator_fields( get_post_meta( $calc_id, 'stm-fields', true ) );
 
 		if ( ! empty( $fields ) ) {
 			array_walk(
@@ -435,19 +441,19 @@ class CCBFrontController {
 		);
 
 		if ( isset( $params['id'] ) && get_post( $params['id'] ) ) {
-			$order_data = array();
-			$order_id   = isset( $_GET['order_id'] ) ? (int) $_GET['order_id'] : null;
-			$calc_id    = null;
-			if ( ! is_null( $order_id ) ) {
-				$order_data = apply_filters( 'ccb_order_data_by_id', $order_id );
-				if ( isset( $order_data['calc_id'] ) ) {
-					$calc_id = $order_data['calc_id'];
-
-					$appearance_css = CCBCssLoader::ccb_load_appearance( $calc_id );
-					if ( ! empty( $appearance_css ) ) {
-						wp_enqueue_style( ccb_generate_random_handle(), $appearance_css, array(), CALC_VERSION );
-					}
-				}
+			$order_id = isset( $_GET['order_id'] ) && is_string( $_GET['order_id'] ) && ctype_digit( $_GET['order_id'] ) ? (int) $_GET['order_id'] : 0;
+			if ( ! CCBOrderController::can_view_order( $order_id ) ) {
+				return '';
+			}
+			nocache_headers();
+			$order_data = apply_filters( 'ccb_order_data_by_id', $order_id );
+			if ( empty( $order_data['calc_id'] ) || (int) $order_data['calc_id'] !== (int) $params['id'] ) {
+				return '';
+			}
+			$calc_id        = $order_data['calc_id'];
+			$appearance_css = CCBCssLoader::ccb_load_appearance( $calc_id );
+			if ( ! empty( $appearance_css ) ) {
+				wp_enqueue_style( ccb_generate_random_handle(), $appearance_css, array(), CALC_VERSION );
 			}
 
 			$id = apply_filters( 'wpml_object_id', $calc_id, 'cost-calc', true );

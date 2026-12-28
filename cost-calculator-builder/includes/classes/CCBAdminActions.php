@@ -9,14 +9,10 @@ class CCBAdminActions {
 				require_once ABSPATH . 'wp-admin/includes/file.php';
 			}
 
-			$file_info = wp_handle_upload( $_FILES['file'], array( 'test_form' => false ) );
-
-			if ( ! empty( $file_info['file'] ) && str_contains( $_FILES['file']['type'], 'svg' ) ) {
-				$svg_sanitizer = new \enshrined\svgSanitize\Sanitizer();
-				$dirty_svg     = file_get_contents( $file_info['file'] ); //phpcs:ignore
-				$clean_svg     = $svg_sanitizer->sanitize( $dirty_svg );
-				file_put_contents( $file_info['file'], $clean_svg ); //phpcs:ignore
+			if ( empty( $_FILES['file'] ) || ! \cBuilder\Helpers\CCBCleanHelper::prepare_upload( $_FILES['file'] ) ) {
+				wp_send_json_error();
 			}
+			$file_info = wp_handle_upload( $_FILES['file'], array( 'test_form' => false ) );
 
 			if ( empty( $file_info['error'] ) ) {
 				wp_send_json_success(

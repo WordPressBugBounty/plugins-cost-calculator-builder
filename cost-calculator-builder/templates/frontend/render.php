@@ -150,7 +150,7 @@ if ( ! empty( $appearance ) ) {
 	);
 }
 
-$fields = get_post_meta( $calc_id, 'stm-fields', true ) ?? array();
+$fields = \cBuilder\Helpers\CCBCleanHelper::calculator_fields( get_post_meta( $calc_id, 'stm-fields', true ) );
 $fields = \cBuilder\Helpers\CCBFieldsHelper::ccb_check_fields( $fields );
 $fields = \cBuilder\Helpers\CCBFieldsHelper::ccb_apply_style_for_all( $fields, $settings );
 
